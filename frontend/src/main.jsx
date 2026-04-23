@@ -13,6 +13,7 @@ import EventsPage           from './pages/EventsPage';
 import EventDetailPage      from './pages/EventDetailPage';
 import CreateEventPage      from './pages/CreateEventPage';
 import MyRegistrationsPage  from './pages/MyRegistrationsPage';
+import ManagerDashboardPage from './pages/ManagerDashboardPage';
 
 import './index.css';
 
@@ -37,6 +38,11 @@ createRoot(document.getElementById('root')).render(
           <Route path="/events/create" element={
             <RoleGuard allowedRoles={['manager', 'admin']}>
               <CreateEventPage />
+            </RoleGuard>
+          } />
+          <Route path="/dashboard" element={
+            <RoleGuard allowedRoles={['manager', 'admin']}>
+              <ManagerDashboardPage />
             </RoleGuard>
           } />
 

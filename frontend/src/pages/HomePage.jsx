@@ -41,9 +41,14 @@ export default function HomePage() {
           )}
 
           {(user?.role === 'manager' || user?.role === 'admin') && (
-            <button className="btn-secondary" onClick={() => navigate('/events/create')}>
-              ➕ Create Event
-            </button>
+            <>
+              <button className="btn-secondary" onClick={() => navigate('/events/create')}>
+                ➕ Create Event
+              </button>
+              <button className="btn-secondary" onClick={() => navigate('/dashboard')}>
+                📊 Dashboard
+              </button>
+            </>
           )}
 
           <button className="btn-danger" onClick={handleLogout}>

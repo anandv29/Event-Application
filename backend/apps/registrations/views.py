@@ -128,3 +128,45 @@ class EventRegistrationsView(generics.ListAPIView):
             .filter(event_id=self.kwargs['event_id'])
             .select_related('user', 'event')
         )
+
+class FeedbackView(APIView):
+    """
+    PATCH /api/v1/registrations/<id>/feedback/
+    Allows attendees to leave a rating and feedback after the event.
+    """
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        try:
+            reg = Registration.objects.select_related('event').get(
+                pk=pk, user=request.user
+            )
+        except Registration.DoesNotExist:
+            return Response(
+                {'detail': 'Registration not found.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        rating = request.data.get('rating')
+        feedback = request.data.get('feedback_text')
+
+        # Uncomment this to enforce feedback only after event ends
+        # from django.utils import timezone
+        # if reg.event.end_time > timezone.now():
+        #     return Response(
+        #         {'detail': 'You can only leave feedback after the event ends.'},
+        #         status=status.HTTP_400_BAD_REQUEST,
+        #     )
+
+        if rating is not None:
+            reg.rating = rating
+        if feedback is not None:
+            reg.feedback_text = feedback
+            
+        reg.save(update_fields=['rating', 'feedback_text'])
+        
+        return Response(
+            {'detail': 'Feedback submitted successfully.'},
+            status=status.HTTP_200_OK,
+        )
+

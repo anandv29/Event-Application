@@ -1,12 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
+import FeedbackModal from '../components/FeedbackModal';
 
 export default function MyRegistrationsPage() {
   const navigate   = useNavigate();
   const [regs,     setRegs]    = useState([]);
   const [loading,  setLoading] = useState(true);
   const [canceling, setCanceling] = useState(null); // id of reg being cancelled
+  const [feedbackReg, setFeedbackReg] = useState(null); // registration object for feedback modal
+
 
   const fetchRegs = useCallback(() => {
     setLoading(true);
@@ -68,15 +71,20 @@ export default function MyRegistrationsPage() {
             Confirmed ({confirmed.length})
           </h2>
           <div className="events-grid" style={{ marginBottom: '2rem' }}>
-            {confirmed.map(r => (
-              <RegistrationCard
-                key={r.id}
-                reg={r}
-                onCancel={handleCancel}
-                canceling={canceling}
-                onView={() => navigate(`/events/${r.event}`)}
-              />
-            ))}
+            {confirmed.map(r => {
+              // Show feedback button if event end time has passed
+              const isPast = new Date(r.event_end) < new Date();
+              return (
+                <RegistrationCard
+                  key={r.id}
+                  reg={r}
+                  onCancel={!isPast ? handleCancel : undefined}
+                  canceling={canceling}
+                  onView={() => navigate(`/events/${r.event}`)}
+                  onFeedback={isPast ? setFeedbackReg : undefined}
+                />
+              )
+            })}
           </div>
         </>
       )}
@@ -94,11 +102,21 @@ export default function MyRegistrationsPage() {
           </div>
         </>
       )}
+      
+      {feedbackReg && (
+        <FeedbackModal
+          registration={feedbackReg}
+          onClose={() => setFeedbackReg(null)}
+          onSaved={() => {
+            fetchRegs(); // Refetch to show updated rating
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function RegistrationCard({ reg, onCancel, canceling, onView }) {
+function RegistrationCard({ reg, onCancel, canceling, onView, onFeedback }) {
   const isCancelled = reg.status === 'cancelled';
   return (
     <div className="event-card" style={{ cursor: 'default', opacity: isCancelled ? 0.55 : 1 }}>
@@ -115,6 +133,11 @@ function RegistrationCard({ reg, onCancel, canceling, onView }) {
           {onView && (
             <button className="btn-secondary" style={{ flex: 1 }} onClick={onView}>
               View
+            </button>
+          )}
+          {onFeedback && (
+            <button className="btn-secondary" style={{ flex: 1, borderColor: '#fbbf24', color: '#fbbf24' }} onClick={() => onFeedback(reg)}>
+              ★ Feedback
             </button>
           )}
           {onCancel && (
