@@ -216,3 +216,97 @@ body {
   font-size: 1rem;
   min-height: 100vh;
 }
+
+/* ─── Events Page ────────────────────────────────────────────────────────── */
+.events-page {
+  min-height: 100vh;
+  padding: 2rem;
+  background: linear-gradient(135deg, #0f0f1a 0%, #1a1a2e 50%, #16213e 100%);
+}
+
+.events-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+.events-header h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, #667eea, #764ba2);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.events-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 1.25rem;
+}
+
+.event-card {
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 1.4rem;
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+}
+
+.event-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+  border-color: rgba(102, 126, 234, 0.35);
+}
+
+.event-card h2 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.event-status {
+  display: inline-block;
+  background: rgba(102, 126, 234, 0.18);
+  border: 1px solid rgba(102, 126, 234, 0.35);
+  border-radius: 999px;
+  color: #a5b4fc;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 0.15rem 0.65rem;
+  text-transform: uppercase;
+}
+
+.event-meta {
+  color: #64748b;
+  font-size: 0.83rem;
+  margin-top: 0.3rem;
+}
+
+.event-spots {
+  color: #34d399;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+
+.event-spots--full {
+  color: #f87171;
+}
+
+.empty-state {
+  color: #475569;
+  font-size: 1rem;
+  text-align: center;
+  margin-top: 4rem;
+}
+
+/* Disable btn-danger when disabled */
+.btn-danger:disabled { opacity: 0.45; cursor: not-allowed; }
+

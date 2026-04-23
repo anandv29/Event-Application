@@ -8,7 +8,9 @@ def health_check(request):
 
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('api/v1/health/', health_check, name='health-check'),
-    path('api/v1/auth/', include('apps.users.urls')),
+    path('admin/',                   admin.site.urls),
+    path('api/v1/health/',           health_check,                         name='health-check'),
+    path('api/v1/auth/',             include('apps.users.urls')),
+    path('api/v1/events/',           include('apps.events.urls')),
+    path('api/v1/registrations/',    include('apps.registrations.urls')),
 ]

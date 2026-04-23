@@ -2,13 +2,17 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
-import { AuthProvider } from './context/AuthContext';
-import ProtectedRoute from './components/guards/ProtectedRoute';
-import RoleGuard from './components/guards/RoleGuard';
+import { AuthProvider }  from './context/AuthContext';
+import ProtectedRoute    from './components/guards/ProtectedRoute';
+import RoleGuard         from './components/guards/RoleGuard';
 
-import LoginPage    from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import HomePage     from './pages/HomePage';
+import LoginPage            from './pages/LoginPage';
+import RegisterPage         from './pages/RegisterPage';
+import HomePage             from './pages/HomePage';
+import EventsPage           from './pages/EventsPage';
+import EventDetailPage      from './pages/EventDetailPage';
+import CreateEventPage      from './pages/CreateEventPage';
+import MyRegistrationsPage  from './pages/MyRegistrationsPage';
 
 import './index.css';
 
@@ -17,33 +21,33 @@ createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          {/* Public routes */}
+          {/* ── Public ───────────────────────────────────────── */}
           <Route path="/login"    element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
 
-          {/* Protected: any authenticated user */}
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <HomePage />
-              </ProtectedRoute>
-            }
-          />
+          {/* ── Any authenticated user ────────────────────────── */}
+          <Route path="/" element={
+            <ProtectedRoute><HomePage /></ProtectedRoute>
+          } />
+          <Route path="/events" element={
+            <ProtectedRoute><EventsPage /></ProtectedRoute>
+          } />
 
-          {/* Example role-guarded route (uncomment when DashboardPage exists) */}
-          {/*
-          <Route
-            path="/dashboard"
-            element={
-              <RoleGuard allowedRoles={['manager', 'admin']}>
-                <DashboardPage />
-              </RoleGuard>
-            }
-          />
-          */}
+          {/* ── Managers & Admins only — MUST be before /events/:id ── */}
+          <Route path="/events/create" element={
+            <RoleGuard allowedRoles={['manager', 'admin']}>
+              <CreateEventPage />
+            </RoleGuard>
+          } />
 
-          {/* Catch-all */}
+          <Route path="/events/:id" element={
+            <ProtectedRoute><EventDetailPage /></ProtectedRoute>
+          } />
+          <Route path="/my-registrations" element={
+            <ProtectedRoute><MyRegistrationsPage /></ProtectedRoute>
+          } />
+
+          {/* ── Catch-all ─────────────────────────────────────── */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

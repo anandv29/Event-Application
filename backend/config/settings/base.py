@@ -109,20 +109,22 @@ REST_FRAMEWORK = {
 }
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),    # Long for dev; use minutes=15 in prod
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,      # issue a new refresh token on every refresh
     'BLACKLIST_AFTER_ROTATION': True,   # old refresh token becomes invalid
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
 # ─── HttpOnly Cookie Settings ─────────────────────────────────────────────────
-AUTH_COOKIE = 'access_token'
+AUTH_COOKIE         = 'access_token'
 AUTH_COOKIE_REFRESH = 'refresh_token'
-AUTH_COOKIE_SECURE = False          # Set True in production (HTTPS only)
-AUTH_COOKIE_HTTP_ONLY = True        # JavaScript cannot read this cookie
-AUTH_COOKIE_SAMESITE = 'Lax'       # Protects against CSRF on cross-site navigations
-AUTH_COOKIE_MAX_AGE = 60 * 15      # 15 minutes (matches ACCESS_TOKEN_LIFETIME)
+AUTH_COOKIE_SECURE  = False          # Set True in production (HTTPS only)
+AUTH_COOKIE_HTTP_ONLY = True         # JavaScript cannot read this cookie
+# 'Lax' blocks cookies on cross-origin POST in dev (different ports count).
+# Use 'Lax' in production. 'None' + Secure=True is the prod-safe combo.
+AUTH_COOKIE_SAMESITE = 'Lax'
+AUTH_COOKIE_MAX_AGE  = 60 * 60 * 24  # 1 day (matches ACCESS_TOKEN_LIFETIME)
 
 # ─── Allauth (Google OAuth) ───────────────────────────────────────────────────
 SOCIALACCOUNT_PROVIDERS = {

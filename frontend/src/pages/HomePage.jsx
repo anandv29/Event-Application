@@ -22,20 +22,30 @@ export default function HomePage() {
       <div className="welcome-card">
         <h1>Welcome back, {user?.username}! 👋</h1>
         <p>
-          You are signed in as{' '}
-          <span
-            className="role-badge"
-            style={{ backgroundColor: badge.color }}
-          >
+          Signed in as{' '}
+          <span className="role-badge" style={{ backgroundColor: badge.color }}>
             {badge.label}
           </span>
         </p>
         <p className="email-line">{user?.email}</p>
 
-        <div className="home-actions">
-          {(user?.role === 'manager' || user?.role === 'admin') && (
-            <button className="btn-secondary">Go to Dashboard →</button>
+        <div className="home-actions" style={{ marginTop: '1.5rem' }}>
+          <button className="btn-secondary" onClick={() => navigate('/events')}>
+            🎉 Browse Events
+          </button>
+
+          {user?.role === 'attendee' && (
+            <button className="btn-secondary" onClick={() => navigate('/my-registrations')}>
+              📋 My Registrations
+            </button>
           )}
+
+          {(user?.role === 'manager' || user?.role === 'admin') && (
+            <button className="btn-secondary" onClick={() => navigate('/events/create')}>
+              ➕ Create Event
+            </button>
+          )}
+
           <button className="btn-danger" onClick={handleLogout}>
             Sign Out
           </button>
