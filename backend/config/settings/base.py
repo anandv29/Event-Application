@@ -39,6 +39,9 @@ INSTALLED_APPS = [
     'apps.users',
     'apps.events',
     'apps.registrations',
+    
+    # Background Tasks
+    'django_celery_beat',
 ]
 
 SITE_ID = 1  # Required by django-allauth
@@ -153,3 +156,11 @@ USE_TZ = True
 # ─── Static Files ─────────────────────────────────────────────────────────────
 STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# ─── Celery ───────────────────────────────────────────────────────────────────
+CELERY_BROKER_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
+CELERY_RESULT_BACKEND = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
+CELERY_ACCEPT_CONTENT = ['application/json']
+CELERY_RESULT_SERIALIZER = 'json'
+CELERY_TASK_SERIALIZER = 'json'
+CELERY_TIMEZONE = TIME_ZONE

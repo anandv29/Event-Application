@@ -2,7 +2,7 @@ from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 
 from .models import Registration
 from .serializers import RegistrationSerializer
@@ -46,11 +46,14 @@ class RegisterForEventView(APIView):
             )
 
         try:
-            reg = Registration.objects.create(
-                user=request.user,
-                event=event,
-                status='confirmed',
-            )
+            with transaction.atomic():
+                reg = Registration.objects.create(
+                    user=request.user,
+                    event=event,
+                    status='confirmed',
+                )
+                from .tasks import send_confirmation_email
+                transaction.on_commit(lambda: send_confirmation_email.delay(reg.id))
         except IntegrityError:
             return Response(
                 {'detail': 'You are already registered for this event.'},
