@@ -342,3 +342,89 @@ You have reached the end of Phase 1! Do a self-check.
 
 > [!CAUTION]
 > If you are seeing errors or no success message, **DO NOT MOVE ON.** Cross-origin (CORS) errors or misconfigured paths are the death of decoupled apps. Trace your steps and solve them before moving to Phase 2. Good luck!
+No. But you don't need to.
+
+There's a big difference between these three:
+
+What you say	Risk
+❌ "I'm proficient in React"	They'll ask deep questions — you'll get caught
+✅ "I used React in this project"	100% true, defensible, respectable
+✅ "I'm learning React — my primary strength is Django/Python"	Shows self-awareness, which seniors respect
+You did use React. You set up Vite, wrote JSX, used useState, useEffect, Axios, and connected it to a Django backend. That is real and you can talk about it.
+
+🔥 What They WILL Ask If You Say "React"
+These are the questions you cannot dodge:
+
+Round 1 — Basic (they always start here)
+Q: What is a Component in React?
+
+A reusable piece of UI written as a JavaScript function that returns JSX. Your App is a component.
+
+Q: What is JSX?
+
+A syntax extension that looks like HTML inside JavaScript. Babel/Vite compiles it to React.createElement() calls at build time.
+
+Q: What is the difference between state and props?
+
+state — data owned and managed inside the component. Changes trigger re-render.
+props — data passed in from a parent. Read-only inside the child.
+Q: What is useState?
+
+A React Hook that declares a reactive variable. When you call the setter (setHealthData), React re-renders the component with the new value.
+
+Q: What is useEffect?
+
+A Hook for side effects — things that happen outside React's render cycle (API calls, timers, event listeners). An empty [] dependency array means "run once after mount."
+
+Round 2 — What they ask about YOUR project specifically
+Q: Why did you use useEffect to fetch data instead of fetching it outside the component?
+
+Fetching outside would run immediately when the file loads — before the component mounts. useEffect ensures the DOM is ready and the component is alive before making the API call. It also gives you a cleanup function to cancel requests if the component unmounts.
+
+Q: What happens if you remove the [] from useEffect?
+
+It runs after every render — infinite loop if setHealthData is inside it, because setting state triggers a re-render, which triggers the effect again.
+
+Q: What is async/await inside useEffect? Why not make the callback itself async?
+
+useEffect expects its callback to return either nothing or a cleanup function. An async function always returns a Promise — React would receive a Promise instead of a cleanup function and throws a warning. The fix (which you used) is to define an inner async function and call it immediately.
+
+Q: What is Axios and why not fetch?
+
+Axios automatically parses JSON responses into response.data, throws errors for non-2xx status codes, and supports global config like baseURL and withCredentials. fetch requires manual .json() calls and doesn't throw on 400/500 responses.
+
+Round 3 — Where you'll struggle if not prepared
+Q: What is Virtual DOM?
+
+React keeps a lightweight copy of the real DOM in memory. When state changes, React diffs the new virtual DOM against the old one and only updates the actual DOM nodes that changed — instead of re-rendering the entire page.
+
+Q: What is the difference between controlled and uncontrolled components?
+
+Controlled — input value is driven by React state (value={state}, onChange={setState})
+Uncontrolled — input manages its own value via a ref. You pull the value on demand.
+Q: What is key prop in a list?
+
+When rendering a list with .map(), React needs a unique key on each element to track which items changed, were added, or removed. Without it, React re-renders the entire list on any change.
+
+🎯 The Honest Strategy That Works
+Say this in the interview:
+
+"I built the frontend using React with Vite. My primary expertise is on the Django backend — authentication, REST APIs, CORS configuration, and database design. I used React to wire up the frontend and demonstrate the full-stack connection, and I'm actively deepening my React knowledge."
+
+This is not weakness. This is self-awareness — which is more valuable to a hiring manager than false confidence.
+
+📋 What You Genuinely Know (Claim These Confidently)
+Topic	Your Evidence
+React component lifecycle	useEffect with [] — fetch on mount
+React state management	useState for loading/error/data states
+Axios HTTP client	Created a configured instance with baseURL + withCredentials
+Vite build tool	Scaffolded project, configured vite.config.js with React plugin
+CORS + full-stack wiring	Made two separate servers talk to each other
+Environment variables	.env with VITE_ prefix for Vite
+That is a legitimate foundation. You didn't just copy-paste — you debugged a real ModuleNotFoundError, fixed AppConfig names, and got two servers talking across origins.
+
+✅ Bottom Line
+Don't say "proficient in React" — say "I used React and I'm building proficiency"
+Study the 5 questions in Round 1 — you can answer them all based on what you built
+Your Django knowledge is your real asset — lean into that
+Honesty + depth on one thing beats false confidence on two things — every time
