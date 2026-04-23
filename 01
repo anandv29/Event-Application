@@ -1,0 +1,816 @@
+# Event Management System — Advanced Build Plan (Decoupled Architecture)
+
+**Stack:** Python 3.11+ · Django 4.x · Django REST Framework · SimpleJWT · Celery · Redis · React 18 (Vite) · TanStack Query · Axios · Bootstrap 5 · Google Charts · Razorpay
+**Architecture:** Decoupled SPA — React frontend (`:5173`) communicating with a Django REST API (`:8000`) via CORS
+**Difficulty:** Advanced (Professional Resume Grade)
+**Target:** B.Tech CSE Final Year Project
+
+---
+
+## Pass 1 — What to Build
+
+### 1.1 The Product
+
+A full-stack, enterprise-grade **decoupled** web application where:
+
+- **Administrators** manage users, oversee all events, view global analytics, export CSV data.
+- **Event Managers** create/edit/delete events (with optional ticket pricing), scan QR codes for attendee check-in, and view complex analytics/ratings on a React dashboard.
+- **Attendees** browse published events on the React SPA, register/pay via Razorpay, log in with Google/GitHub (JWT-based), receive `.ics` calendar invites & QR tickets asynchronously via email, and leave post-event feedback.
+
+### 1.2 Core Feature Checklist
+
+| # | Feature | Backend (DRF) | Frontend (React) |
+|:--|:--------|:--------------|:-----------------|
+| 1 | **RBAC (3 roles)** | Custom User model + DRF Permissions | Protected routes based on role in JWT payload |
+| 2 | **Event CRUD** | ModelViewSet + Serializers | Event List, Event Detail, Create/Edit Form pages |
+| 3 | **Seat Tracking** | Atomic decrement on registration | Real-time seat count display on Event Detail |
+| 4 | **Razorpay Payments** | Order creation API + Signature verification API | Razorpay Checkout widget triggered from React |
+| 5 | **QR Code Ticketing** | `qrcode` library generates PNG in-memory, saved to model | QR displayed on "My Tickets" page |
+| 6 | **QR Check-in** | PATCH endpoint to mark attendance | Manager "Check-in Mode" page (manual ID or scanner) |
+| 7 | **Async Emails (Celery)** | `@shared_task` sends `.ics` + QR via SMTP | User sees instant success; email arrives async |
+| 8 | **CRON Reminders** | `django-celery-beat` scheduled task | — (backend only) |
+| 9 | **OAuth2 Login** | `dj-rest-auth` + `django-allauth` REST endpoints | "Sign in with Google" button on Login page |
+| 10 | **Analytics Dashboard** | Aggregated JSON endpoints (`/api/v1/analytics/`) | React Google Charts / Recharts rendering |
+| 11 | **Feedback & Ratings** | POST/GET endpoints on Registration model | Star rating component + feedback form |
+| 12 | **CSV Export** | Streaming CSV `HttpResponse` from DRF | Download button on Manager/Admin dashboard |
+
+---
+
+## Pass 2 — What's Already Built (Don't Rebuild These)
+
+> [!TIP]
+> Knowing what the ecosystem gives you for free is what separates juniors from professionals. Never build what a battle-tested library already handles.
+
+| Component | Type | What It Saves You |
+|:----------|:-----|:------------------|
+| **Django REST Framework** | Package | You don't write raw JSON responses. DRF gives you Serializers (validation), ViewSets (CRUD routing), Permissions (RBAC), Browsable API (free Postman-like testing UI). |
+| **SimpleJWT** | Package | You don't implement token generation/rotation/blacklisting yourself. It provides access/refresh token endpoints, rotation, and blacklisting out of the box. |
+| **django-cors-headers** | Package | You don't manually handle `OPTIONS` preflight requests or write CORS headers. One middleware + a settings list. |
+| **django-allauth + dj-rest-auth** | Package | You don't build OAuth2 from scratch. Allauth handles Google/GitHub flows; `dj-rest-auth` exposes them as REST endpoints for your React app. |
+| **Celery + Redis** | Service | You don't build a task queue. Celery manages workers, retries, and scheduling. Redis acts as the message broker. |
+| **django-celery-beat** | Package | You don't write custom CRON scripts. Schedule periodic tasks from the Django Admin panel. |
+| **Razorpay SDK** | Service | You don't build payment processing. Razorpay's Python SDK creates orders and verifies signatures. Their JS checkout widget handles card entry securely. |
+| **Django Admin Panel** | Built-in | You don't build a raw data management interface. Auto-generated and customizable. |
+| **Vite** | Bundler | You don't configure Webpack. Vite gives you lightning-fast HMR, tree-shaking, and React support out of the box. |
+| **TanStack Query** | Package | You don't manually manage loading/error states, caching, or refetching. It automates server-state synchronization. |
+| **React Router v6** | Package | You don't build a client-side router. It handles routing, nested layouts, and route protection. |
+
+---
+
+## Pass 3 — Articles, Docs & Modern Standards
+
+> [!IMPORTANT]
+> This section documents **why** we make certain architectural decisions. Every choice below is backed by industry research and official documentation (2024-2026). Read this fully before writing a single line of code.
+
+### 3.1 Authentication: HttpOnly Cookies over localStorage
+
+**Source:** [gitconnected.com — JWT Best Practices 2025](https://levelup.gitconnected.com), [stackademic.com](https://stackademic.com)
+
+| Approach | XSS Vulnerable? | CSRF Vulnerable? | Industry Status |
+|:---------|:-----------------|:------------------|:----------------|
+| JWT in `localStorage` | ✅ Yes — any XSS can steal the token | ❌ No | **Deprecated practice** |
+| JWT in `HttpOnly` Cookie | ❌ No — JS cannot access it | ✅ Yes — must add CSRF protection | **2025 Standard** |
+
+**Our Decision:** Store JWTs in `HttpOnly`, `Secure`, `SameSite=Lax` cookies. Django handles CSRF via its middleware; React sends the `X-CSRFToken` header with every mutating request.
+
+**SimpleJWT Configuration Standards:**
+- `ACCESS_TOKEN_LIFETIME`: 15 minutes (short-lived)
+- `REFRESH_TOKEN_LIFETIME`: 1 day
+- `ROTATE_REFRESH_TOKENS`: `True`
+- `BLACKLIST_AFTER_ROTATION`: `True`
+
+### 3.2 CORS: Strict Whitelisting
+
+**Source:** [django-cors-headers docs](https://github.com/adamchainz/django-cors-headers), [stackhawk.com](https://stackhawk.com)
+
+- **NEVER** use `CORS_ALLOW_ALL_ORIGINS = True` in production.
+- Whitelist only your React dev server: `CORS_ALLOWED_ORIGINS = ["http://localhost:5173"]`
+- Set `CORS_ALLOW_CREDENTIALS = True` to allow cookies to be sent cross-origin.
+- Place `CorsMiddleware` **at the very top** of `MIDDLEWARE` to handle preflight `OPTIONS` requests before other middleware blocks them.
+
+### 3.3 Backend Architecture: Service Layer Pattern
+
+**Source:** [leapcell.io — Django Service Layer 2025](https://leapcell.io), [HackerNoon — Fat Models vs Services](https://hackernoon.com)
+
+| Layer | Responsibility | Example |
+|:------|:---------------|:--------|
+| **Serializer** | Validate incoming data, transform outgoing data | `EventSerializer`, `RegistrationSerializer` |
+| **View / ViewSet** | Handle HTTP request/response, call services | `EventViewSet.create()` calls `event_service.create_event()` |
+| **Service** (`services.py`) | Business logic, orchestration, cross-model operations | `registration_service.register_attendee()` — checks seats, creates Razorpay order, generates QR, triggers Celery task |
+| **Model** | Data schema, constraints, simple field-level methods | `Event.is_full` property, `Registration.mark_attended()` |
+| **Task** (`tasks.py`) | Async background work, imports service functions | `send_confirmation_email.delay(reg_id)` |
+
+**Why:** Views stay thin. Services are testable without HTTP context. Celery tasks import the same service functions as views — DRY.
+
+### 3.4 Frontend: TanStack Query + Axios (The Power Couple)
+
+**Source:** [TanStack Query docs](https://tanstack.com/query), [sparkgoldentech.com](https://sparkgoldentech.com)
+
+- **Axios** = the HTTP transport layer (handles base URL, interceptors, headers).
+- **TanStack Query** = the server-state manager (handles caching, loading states, retries, refetching).
+- **Never** use `useEffect` + `useState` to fetch API data. Let TanStack Query handle it declaratively with `useQuery` and `useMutation`.
+- After a mutation (e.g., creating an event), call `queryClient.invalidateQueries(['events'])` to auto-refresh lists.
+
+### 3.5 Frontend Architecture: Feature-Based Organization
+
+**Source:** [dev.to — React Folder Structure 2025](https://dev.to), [medium.com](https://medium.com)
+
+- Group related components, hooks, and services **by feature** (e.g., `features/events/`, `features/auth/`) instead of by type.
+- Keep truly global/shared components in a top-level `components/` folder.
+- Use Vite path aliases (`@/`) for clean imports instead of `../../../`.
+
+### 3.6 Razorpay: "Never Trust the Frontend" Rule
+
+**Source:** [Razorpay Official Docs](https://razorpay.com/docs), [codercrafter.in](https://codercrafter.in)
+
+1. **Create Order on Backend** — React calls your DRF endpoint; DRF calls Razorpay API. Never expose `KEY_SECRET` to React.
+2. **Checkout on Frontend** — React renders Razorpay widget using the returned `order_id` and your public `KEY_ID`.
+3. **Verify on Backend** — React sends `razorpay_payment_id`, `razorpay_order_id`, `razorpay_signature` back to DRF. DRF verifies the HMAC signature server-side.
+4. **Webhooks as Source of Truth** — Implement a `/api/v1/webhooks/razorpay/` endpoint. Validate `X-Razorpay-Signature` against the **raw** request body. Handle idempotency via `x-razorpay-event-id`.
+
+### 3.7 Celery: Safe Task Triggering
+
+**Source:** [celeryq.dev — Best Practices](https://docs.celeryq.dev), [sevalla.com](https://sevalla.com)
+
+- Use `@shared_task` decorator (not `@app.task`) for portability.
+- **Critical:** Use `transaction.on_commit(lambda: my_task.delay(id))` to ensure the database commit finishes before the Celery task tries to read the data.
+- Keep tasks thin — call service functions from within tasks.
+- Use `app.autodiscover_tasks()` so Celery auto-finds `tasks.py` in every app.
+
+### 3.8 QR Code: In-Memory Generation
+
+**Source:** [pypi.org/project/qrcode](https://pypi.org/project/qrcode/), [dev.to](https://dev.to)
+
+- Generate QR as PNG in-memory using `io.BytesIO` — don't write temp files.
+- Save the `BytesIO` buffer directly to the model's `ImageField` using Django's `ContentFile`.
+- Use `ERROR_CORRECT_M` (15% recovery) for clean scannable codes with reasonable resilience.
+
+---
+
+## Pass 4 — Architecture
+
+### 4.1 System Architecture Diagram
+
+```mermaid
+graph TB
+    subgraph "React SPA — localhost:5173"
+        UI["React Components<br/>(Pages, Forms, Dashboard)"]
+        AXIOS["Axios Instance<br/>(Base URL, Interceptors, CSRF)"]
+        TQ["TanStack Query<br/>(Cache, Sync, Refetch)"]
+        RAZOR_FE["Razorpay Checkout Widget"]
+    end
+
+    subgraph "Django REST API — localhost:8000"
+        CORS["django-cors-headers<br/>Middleware (Top of Stack)"]
+        JWT["SimpleJWT<br/>Auth Middleware"]
+        ROUTER["DRF Router<br/>/api/v1/..."]
+        VIEWS["ViewSets<br/>(Thin — delegates to services)"]
+        SERVICES["services.py<br/>(Business Logic Layer)"]
+        MODELS["models.py<br/>(Data Schema + Constraints)"]
+        SERIALIZERS["serializers.py<br/>(Validation + Transformation)"]
+        TASKS["tasks.py<br/>(@shared_task — calls services)"]
+    end
+
+    subgraph "Infrastructure"
+        DB["SQLite3 / PostgreSQL"]
+        REDIS["Redis :6379<br/>(Celery Broker)"]
+        SMTP["Gmail SMTP<br/>(Outbound Email)"]
+        CELERY_W["Celery Worker<br/>(Background Process)"]
+        CELERY_B["Celery Beat<br/>(Scheduled CRON)"]
+        RAZORPAY["Razorpay API<br/>(Payment Gateway)"]
+    end
+
+    UI --> TQ
+    TQ --> AXIOS
+    AXIOS -->|"Cross-Origin Request<br/>(with HttpOnly Cookie)"| CORS
+    CORS --> JWT
+    JWT --> ROUTER
+    ROUTER --> VIEWS
+    VIEWS --> SERIALIZERS
+    VIEWS --> SERVICES
+    SERVICES --> MODELS
+    MODELS --> DB
+    SERVICES -->|"transaction.on_commit"| REDIS
+    REDIS --> CELERY_W
+    CELERY_W --> TASKS
+    TASKS --> SERVICES
+    TASKS --> SMTP
+    CELERY_B -->|"Hourly Schedule"| REDIS
+    SERVICES -->|"Create Order / Verify"| RAZORPAY
+    UI --> RAZOR_FE
+    RAZOR_FE -->|"Payment Callback"| AXIOS
+```
+
+### 4.2 Authentication Flow (JWT in HttpOnly Cookies)
+
+```mermaid
+sequenceDiagram
+    participant React as React SPA
+    participant DRF as Django API
+    participant DB as Database
+
+    React->>DRF: POST /api/v1/auth/login/ {email, password}
+    DRF->>DB: Validate credentials
+    DB-->>DRF: User object
+    DRF-->>React: Set-Cookie: access_token (HttpOnly, Secure)<br/>Set-Cookie: refresh_token (HttpOnly, Secure)<br/>JSON: {user, role}
+    Note over React: Browser auto-sends cookies on subsequent requests
+
+    React->>DRF: GET /api/v1/events/ (Cookie auto-attached)
+    DRF->>DRF: SimpleJWT validates access_token from cookie
+    DRF-->>React: JSON: [events]
+
+    Note over React: Access token expires (15 min)
+    React->>DRF: POST /api/v1/auth/token/refresh/ (refresh cookie auto-sent)
+    DRF->>DRF: Rotate refresh token, blacklist old one
+    DRF-->>React: Set-Cookie: new access_token<br/>Set-Cookie: new refresh_token
+```
+
+### 4.3 Razorpay Payment Flow (Decoupled)
+
+```
+1. Attendee clicks "Register" on React Event Detail page.
+2. React -> POST /api/v1/registrations/create-order/ (with event_id)
+3. DRF service checks seats, calls razorpay.Order.create(), returns {order_id, amount, key_id}.
+4. React opens Razorpay Checkout widget with order_id + public key_id.
+5. User completes payment in widget.
+6. Razorpay returns {razorpay_payment_id, razorpay_order_id, razorpay_signature} to React callback.
+7. React -> POST /api/v1/registrations/verify-payment/ {payment_id, order_id, signature}
+8. DRF service verifies HMAC signature server-side.
+9. On success: Registration created, QR generated (in-memory -> model ImageField).
+10. transaction.on_commit -> send_confirmation_email.delay(reg.id)
+11. DRF returns 201 Created to React instantly.
+12. Celery worker: generates .ics file, attaches QR PNG, sends email via SMTP.
+```
+
+---
+
+## Pass 5 — Folder Structure (DRY, Modular, Scalable)
+
+```text
+Event-Application/
+│
+├── backend/                                # Django REST API
+│   ├── manage.py
+│   ├── requirements.txt                    # Pinned dependencies
+│   ├── .env                                # SECRET_KEY, DB, SMTP, RAZORPAY, CORS origins
+│   ├── .gitignore
+│   │
+│   ├── config/                             # Project-level configuration
+│   │   ├── __init__.py                     # Ensures celery app loads on Django startup
+│   │   ├── settings/                       # Split settings for environments
+│   │   │   ├── base.py                     # Shared settings (INSTALLED_APPS, DRF, JWT, CORS)
+│   │   │   ├── dev.py                      # DEBUG=True, SQLite, Console email backend
+│   │   │   └── prod.py                     # DEBUG=False, PostgreSQL, SMTP email
+│   │   ├── urls.py                         # Root URL conf: /api/v1/, /admin/
+│   │   ├── celery.py                       # Celery app instance + autodiscover
+│   │   ├── wsgi.py
+│   │   └── asgi.py
+│   │
+│   ├── apps/                               # All domain-specific Django apps
+│   │   ├── users/                          # Authentication & Authorization domain
+│   │   │   ├── models.py                   # CustomUser(AbstractUser) + role choices
+│   │   │   ├── serializers.py              # UserSerializer, RegisterSerializer
+│   │   │   ├── views.py                    # Auth ViewSets (login, register, OAuth callback)
+│   │   │   ├── services.py                 # create_user(), assign_role()
+│   │   │   ├── permissions.py              # IsAdmin, IsManager, IsAttendee DRF permissions
+│   │   │   ├── urls.py
+│   │   │   ├── admin.py
+│   │   │   └── tests/
+│   │   │       ├── test_models.py
+│   │   │       ├── test_services.py
+│   │   │       └── test_views.py
+│   │   │
+│   │   ├── events/                         # Event management domain
+│   │   │   ├── models.py                   # Event, Category
+│   │   │   ├── serializers.py              # EventListSerializer, EventDetailSerializer
+│   │   │   ├── views.py                    # EventViewSet (CRUD)
+│   │   │   ├── services.py                 # create_event(), publish_event()
+│   │   │   ├── urls.py
+│   │   │   ├── admin.py
+│   │   │   └── tests/
+│   │   │
+│   │   ├── registrations/                  # Booking, Payment, QR, Feedback domain
+│   │   │   ├── models.py                   # Registration (FK->Event, FK->User, QR, rating)
+│   │   │   ├── serializers.py              # RegistrationSerializer, FeedbackSerializer
+│   │   │   ├── views.py                    # CreateOrderView, VerifyPaymentView, CheckInView
+│   │   │   ├── services.py                 # register_attendee(), verify_payment(), check_in()
+│   │   │   ├── tasks.py                    # send_confirmation_email, send_24h_reminders
+│   │   │   ├── utils.py                    # generate_qr(), generate_ics(), export_csv()
+│   │   │   ├── urls.py
+│   │   │   ├── admin.py
+│   │   │   └── tests/
+│   │   │
+│   │   └── analytics/                      # Dashboard data aggregation domain
+│   │       ├── views.py                    # ManagerDashboardView, AdminDashboardView
+│   │       ├── services.py                 # get_category_distribution(), get_revenue_stats()
+│   │       ├── serializers.py              # AnalyticsSerializer
+│   │       ├── urls.py
+│   │       └── tests/
+│   │
+│   └── media/                              # User-uploaded files + generated QR codes
+│
+└── frontend/                               # React Vite Application
+    ├── package.json
+    ├── vite.config.js                      # Path aliases (@/), proxy config
+    ├── .env                                # VITE_API_BASE_URL, VITE_RAZORPAY_KEY_ID
+    ├── .gitignore
+    ├── index.html
+    │
+    └── src/
+        ├── main.jsx                        # React DOM root + QueryClientProvider
+        ├── App.jsx                         # React Router layout + route definitions
+        │
+        ├── api/                            # HTTP transport layer
+        │   └── axios.js                    # Axios instance (baseURL, withCredentials, CSRF interceptor)
+        │
+        ├── components/                     # Global reusable UI components
+        │   ├── ui/                         # Button, Input, Modal, Badge, Spinner, Toast
+        │   ├── layout/                     # Navbar, Footer, Sidebar, PageWrapper
+        │   └── guards/                     # ProtectedRoute, RoleGuard
+        │
+        ├── features/                       # Feature-based modules (THE SCALING ENGINE)
+        │   ├── auth/
+        │   │   ├── components/             # LoginForm, RegisterForm, GoogleLoginButton
+        │   │   ├── hooks/                  # useAuth, useCurrentUser
+        │   │   ├── services/               # authApi.js (login, register, refresh, logout)
+        │   │   └── context/                # AuthContext.jsx (user state + role)
+        │   │
+        │   ├── events/
+        │   │   ├── components/             # EventCard, EventForm, EventFilters
+        │   │   ├── hooks/                  # useEvents, useEventDetail
+        │   │   └── services/               # eventApi.js (list, detail, create, update, delete)
+        │   │
+        │   ├── registrations/
+        │   │   ├── components/             # RazorpayCheckout, QRCodeDisplay, CheckInScanner
+        │   │   ├── hooks/                  # useRegistration, useMyTickets
+        │   │   └── services/               # registrationApi.js (createOrder, verifyPayment)
+        │   │
+        │   ├── feedback/
+        │   │   ├── components/             # StarRating, FeedbackForm
+        │   │   ├── hooks/                  # useFeedback
+        │   │   └── services/               # feedbackApi.js
+        │   │
+        │   └── dashboard/
+        │       ├── components/             # ChartCard, OccupancyGauge, RevenueChart
+        │       ├── hooks/                  # useDashboardData
+        │       └── services/               # analyticsApi.js
+        │
+        ├── pages/                          # Route-level page components (compose features)
+        │   ├── HomePage.jsx
+        │   ├── LoginPage.jsx
+        │   ├── RegisterPage.jsx
+        │   ├── EventListPage.jsx
+        │   ├── EventDetailPage.jsx
+        │   ├── MyTicketsPage.jsx
+        │   ├── ManagerDashboardPage.jsx
+        │   ├── AdminDashboardPage.jsx
+        │   ├── CheckInPage.jsx
+        │   └── NotFoundPage.jsx
+        │
+        ├── hooks/                          # Global custom hooks
+        │   └── useToast.js
+        │
+        ├── styles/                         # Global CSS
+        │   ├── index.css                   # CSS variables, resets, typography
+        │   └── bootstrap-overrides.css     # Custom Bootstrap theme
+        │
+        └── utils/                          # Pure helper functions
+            ├── formatDate.js
+            └── constants.js
+```
+
+### Why This Structure?
+
+| Principle | How It's Applied |
+|:----------|:-----------------|
+| **DRY** | Service layer on backend reused by views AND tasks. Feature-based hooks on frontend centralize API logic — components never call Axios directly. |
+| **Modular** | Each Django app (`users`, `events`, `registrations`, `analytics`) is a self-contained domain. Each React feature folder is independently movable. |
+| **Scalable** | Split settings (`dev.py`/`prod.py`) for environments. Feature folders scale horizontally — add `features/notifications/` without touching existing code. |
+| **Testable** | Services are plain Python functions — test without HTTP. React hooks wrap TanStack Query — mock the API layer, test the hook. |
+
+---
+
+## Pass 6 — Development Phases
+
+> [!CAUTION]
+> **MANDATORY RULE:** At the end of every phase, STOP. Do NOT proceed to the next phase until you have completed the **Phase Gate Checklist** and honestly answered: **"Am I happy with what I built in this phase?"** If not, fix it before moving forward. Technical debt compounds.
+
+---
+
+### Phase 1: Project Scaffolding, Models & CORS
+
+**Goal:** Both servers running. React can successfully `fetch` a test endpoint from Django across origins.
+
+**Backend Steps:**
+1. Create Python virtual environment, install core packages:
+   ```
+   pip install django djangorestframework django-cors-headers djangorestframework-simplejwt python-dotenv pillow
+   ```
+2. `django-admin startproject config .` inside `backend/`.
+3. Split `settings.py` into `settings/base.py`, `settings/dev.py`, `settings/prod.py`.
+4. Configure in `base.py`:
+   - `INSTALLED_APPS`: add `rest_framework`, `corsheaders`, `rest_framework_simplejwt.token_blacklist`.
+   - `MIDDLEWARE`: `CorsMiddleware` at position #1.
+   - `CORS_ALLOWED_ORIGINS = [os.getenv("FRONTEND_URL", "http://localhost:5173")]`
+   - `CORS_ALLOW_CREDENTIALS = True`
+5. Create apps: `users` (Custom User with `role` field), `events` (Event + Category models), `registrations` (Registration model with `qr_code`, `payment_status`, `rating` fields).
+6. Run migrations. Create a superuser. Verify Django Admin.
+7. Create a simple test DRF endpoint: `GET /api/v1/health/` returning `{"status": "ok"}`.
+
+**Frontend Steps:**
+1. `npm create vite@latest frontend -- --template react` inside `Event-Application/`.
+2. `npm install axios @tanstack/react-query react-router-dom bootstrap`
+3. Create `src/api/axios.js`:
+   ```js
+   import axios from 'axios';
+   const api = axios.create({
+     baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1',
+     withCredentials: true, // Send cookies cross-origin
+   });
+   export default api;
+   ```
+4. Create `.env` with `VITE_API_BASE_URL=http://localhost:8000/api/v1`.
+5. In `App.jsx`, fetch `/health/` on mount and display the result.
+
+#### 🛑 Phase 1 Gate — Stop and Self-Review
+
+- [ ] Can I run `python manage.py runserver` without errors?
+- [ ] Can I run `npm run dev` and see the React app?
+- [ ] Does the React app successfully fetch `/api/v1/health/` and display `{"status": "ok"}`?
+- [ ] Do I see **no CORS errors** in the browser console?
+- [ ] Is `CorsMiddleware` at the top of `MIDDLEWARE`?
+- [ ] Are my settings split into `dev.py` and `prod.py`?
+- [ ] Have I committed this as a clean Git checkpoint with message `"Phase 1: Scaffolding + CORS"`?
+- **Am I happy with Phase 1? If yes → proceed. If no → fix it now.**
+
+---
+
+### Phase 2: JWT Authentication, RBAC & OAuth
+
+**Goal:** Users can register, login, and receive HttpOnly JWT cookies. Protected routes enforce roles.
+
+**Backend Steps:**
+1. Install: `pip install dj-rest-auth django-allauth`
+2. Configure `SIMPLE_JWT` in `base.py`:
+   - `ACCESS_TOKEN_LIFETIME: timedelta(minutes=15)`
+   - `REFRESH_TOKEN_LIFETIME: timedelta(days=1)`
+   - `ROTATE_REFRESH_TOKENS: True`
+   - `BLACKLIST_AFTER_ROTATION: True`
+   - Custom token cookie settings for `HttpOnly` delivery.
+3. Create `apps/users/permissions.py`: `IsAdmin`, `IsManager`, `IsAttendee` classes.
+4. Create `apps/users/services.py`: `create_user(data)`, `assign_role(user, role)`.
+5. Create `apps/users/views.py`: Register, Login, Logout, RefreshToken ViewSets. Login view sets cookies via `response.set_cookie()`.
+6. Configure `django-allauth` with Google provider in `base.py` + Django Admin Social Application.
+7. Test all endpoints via DRF Browsable API / Postman.
+
+**Frontend Steps:**
+1. Create `features/auth/context/AuthContext.jsx` — stores user/role from login response.
+2. Create `features/auth/components/LoginForm.jsx`, `RegisterForm.jsx`.
+3. Create `components/guards/ProtectedRoute.jsx` — redirects unauthenticated users.
+4. Create `components/guards/RoleGuard.jsx` — checks if user role matches required role.
+5. Create `pages/LoginPage.jsx`, `pages/RegisterPage.jsx`.
+6. Add Axios response interceptor: on 401, attempt silent token refresh via `/api/v1/auth/token/refresh/`.
+
+#### 🛑 Phase 2 Gate — Stop and Self-Review
+
+- [ ] Can I register a new user via the React form?
+- [ ] Can I login and see `Set-Cookie` headers in the Response (DevTools > Network)?
+- [ ] Is the cookie `HttpOnly`? (verify in DevTools > Application > Cookies)
+- [ ] Does a protected endpoint like `/api/v1/events/` return 401 when not logged in?
+- [ ] Does `RoleGuard` redirect a non-manager to the home page when accessing `/dashboard`?
+- [ ] Does the Axios interceptor auto-refresh the token when it expires?
+- [ ] Can I log in via Google OAuth and receive the same JWT cookies?
+- [ ] Have I committed: `"Phase 2: JWT Auth + RBAC + OAuth"`?
+- **Am I happy with Phase 2? If yes → proceed. If no → fix it now.**
+
+---
+
+### Phase 3: Event CRUD + Razorpay + QR Ticketing
+
+**Goal:** Complete booking flow — browse events, pay, receive a QR ticket.
+
+**Backend Steps:**
+1. Install: `pip install razorpay qrcode[pil]`
+2. Create `apps/events/services.py`: `create_event()`, `update_event()`, `list_published_events()`.
+3. Create `apps/events/views.py`: `EventViewSet` — Managers can CRUD, Attendees read-only.
+4. Create `apps/registrations/services.py`:
+   - `create_razorpay_order(event, user)` — checks seats, calls `razorpay.Order.create()`.
+   - `verify_payment(payment_id, order_id, signature)` — HMAC verification.
+   - `register_attendee(user, event, payment_data)` — creates Registration, calls `generate_qr()`.
+   - `check_in_attendee(registration_uuid)` — marks `attendance_status = True`.
+5. Create `apps/registrations/utils.py`:
+   - `generate_qr(registration)` — generates QR PNG in-memory via `BytesIO`, saves to `ImageField`.
+6. Create `apps/registrations/views.py`: `CreateOrderView`, `VerifyPaymentView`, `CheckInView`.
+7. Wire up URLs under `/api/v1/registrations/`.
+
+**Frontend Steps:**
+1. Create `features/events/` — hooks (`useEvents`, `useEventDetail`), services (`eventApi.js`), components (`EventCard`, `EventForm`).
+2. Create `pages/EventListPage.jsx`, `pages/EventDetailPage.jsx`.
+3. Create `features/registrations/components/RazorpayCheckout.jsx`:
+   - Load Razorpay script dynamically.
+   - Call `createOrder` API → open widget → on success call `verifyPayment` API.
+4. Create `pages/MyTicketsPage.jsx` — shows QR code image for each registration.
+5. Create `pages/CheckInPage.jsx` — Manager enters registration UUID manually (or add a React QR scanner library later).
+
+#### 🛑 Phase 3 Gate — Stop and Self-Review
+
+- [ ] Can a Manager create, edit, and delete events?
+- [ ] Can an Attendee see published events on the list page?
+- [ ] Does the Razorpay widget open when clicking "Register" on a paid event?
+- [ ] Does payment verification succeed and create a Registration in the DB?
+- [ ] Is a QR code PNG generated and visible on the "My Tickets" page?
+- [ ] Can a Manager check in an attendee using the Check-in page?
+- [ ] Does seat count decrement atomically (test with concurrent requests)?
+- [ ] Free events: can I register without Razorpay flow?
+- [ ] Have I committed: `"Phase 3: Event CRUD + Razorpay + QR"`?
+- **Am I happy with Phase 3? If yes → proceed. If no → fix it now.**
+
+---
+
+### Phase 4: Celery, Async Emails & .ics Calendar
+
+**Goal:** Emails are sent asynchronously. Registration confirmation includes `.ics` calendar invite and QR code attachment.
+
+**Backend Steps:**
+1. Install: `pip install celery redis django-celery-beat icalendar`
+2. Create `config/celery.py`:
+   ```python
+   import os
+   from celery import Celery
+   os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings.dev')
+   app = Celery('ems')
+   app.config_from_object('django.conf:settings', namespace='CELERY')
+   app.autodiscover_tasks()
+   ```
+3. In `config/__init__.py`: `from .celery import app as celery_app; __all__ = ['celery_app']`
+4. In `base.py`: `CELERY_BROKER_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")`
+5. Create `apps/registrations/tasks.py`:
+   - `@shared_task def send_confirmation_email(registration_id):` — loads Registration → generates `.ics` via `icalendar` → attaches QR PNG → sends `EmailMessage`.
+6. Update `apps/registrations/services.py`:
+   - In `register_attendee()`, replace direct email with:
+     ```python
+     transaction.on_commit(lambda: send_confirmation_email.delay(registration.id))
+     ```
+7. Start Redis, start Celery worker in separate terminal: `celery -A config worker -l info`
+8. Test: register for an event → verify API responds instantly → verify email arrives in background.
+
+**Frontend Steps:**
+- No frontend changes required. The React user sees "Success" instantly; email arrives asynchronously.
+
+#### 🛑 Phase 4 Gate — Stop and Self-Review
+
+- [ ] Is Redis running? (`redis-cli ping` returns `PONG`)
+- [ ] Does the Celery worker start without errors? (`celery -A config worker -l info`)
+- [ ] Does registering for an event return instantly (< 500ms)?
+- [ ] Does the confirmation email arrive within 30 seconds?
+- [ ] Does the email contain a `.ics` calendar attachment?
+- [ ] Does the email contain the QR code PNG attachment?
+- [ ] Is `transaction.on_commit` used (not raw `.delay()`)?
+- [ ] Have I committed: `"Phase 4: Celery + Async Emails + .ics"`?
+- **Am I happy with Phase 4? If yes → proceed. If no → fix it now.**
+
+---
+
+### Phase 5: Analytics Dashboard & Google Charts
+
+**Goal:** Managers see a beautiful data dashboard. All data comes from DRF analytics endpoints.
+
+**Backend Steps:**
+1. Create `apps/analytics/services.py`:
+   - `get_category_distribution()` — returns `[{category, count}]` using Django ORM `annotate`.
+   - `get_occupancy_rates()` — returns `[{event, total, registered, percentage}]`.
+   - `get_revenue_by_month()` — returns `[{month, total_revenue}]`.
+   - `get_average_ratings()` — returns `[{event, avg_rating, feedback_count}]`.
+2. Create `apps/analytics/views.py`:
+   - `ManagerDashboardView` — calls services, returns aggregated JSON. Permission: `IsManager | IsAdmin`.
+3. Wire up: `/api/v1/analytics/dashboard/`.
+
+**Frontend Steps:**
+1. Install: `npm install react-google-charts` (or `recharts`).
+2. Create `features/dashboard/hooks/useDashboardData.js` — uses `useQuery` to fetch `/analytics/dashboard/`.
+3. Create `features/dashboard/components/`:
+   - `CategoryPieChart.jsx` — Google Charts Pie Chart.
+   - `OccupancyBarChart.jsx` — Bar chart showing event fill rates.
+   - `RevenueLineChart.jsx` — Revenue over time.
+   - `RatingGauge.jsx` — Average rating display.
+4. Create `pages/ManagerDashboardPage.jsx` — composes all chart components.
+
+#### 🛑 Phase 5 Gate — Stop and Self-Review
+
+- [ ] Does `/api/v1/analytics/dashboard/` return correct aggregated JSON?
+- [ ] Is the endpoint protected? Does a non-manager get 403?
+- [ ] Does the React dashboard render all 4+ charts?
+- [ ] Do charts update when I add new registrations/events?
+- [ ] Is the dashboard visually polished (no raw data dumps)?
+- [ ] Have I committed: `"Phase 5: Analytics Dashboard + Charts"`?
+- **Am I happy with Phase 5? If yes → proceed. If no → fix it now.**
+
+---
+
+### Phase 6: CRON Reminders & Feedback System
+
+**Goal:** Attendees get 24h email reminders automatically. Post-event feedback with star ratings.
+
+**Backend Steps:**
+1. Add `django_celery_beat` to `INSTALLED_APPS`. Run migrations.
+2. Create `apps/registrations/tasks.py`:
+   - `@shared_task def send_24h_reminders():` — queries events happening tomorrow → sends mass emails via Celery.
+3. In Django Admin > Periodic Tasks: schedule `send_24h_reminders` to run every hour.
+4. Create Feedback endpoints:
+   - `apps/registrations/views.py`: `FeedbackView` — allows attendees to PATCH their `rating` and `feedback_text` on past events.
+5. Update analytics services to include average ratings.
+
+**Frontend Steps:**
+1. Create `features/feedback/components/StarRating.jsx` — 1-5 star interactive component.
+2. Create `features/feedback/components/FeedbackForm.jsx` — star rating + text area.
+3. Add "Leave Feedback" button on `MyTicketsPage.jsx` for past events.
+
+#### 🛑 Phase 6 Gate — Stop and Self-Review
+
+- [ ] Does Celery Beat start without errors?
+- [ ] If I have an event tomorrow, does the reminder task log email sends?
+- [ ] Can an attendee leave a 1-5 star rating on a past event?
+- [ ] Is feedback reflected in the Manager Dashboard analytics?
+- [ ] Is there validation preventing feedback on future events?
+- [ ] Have I committed: `"Phase 6: CRON Reminders + Feedback"`?
+- **Am I happy with Phase 6? If yes → proceed. If no → fix it now.**
+
+---
+
+### Phase 7: Polish, Profiles, CSV Export & Error Handling
+
+**Goal:** Production-quality UX. Profile editing, file uploads, data exports, global error handling.
+
+**Backend Steps:**
+1. Add a `PATCH /api/v1/users/me/` endpoint for profile updates (supports `multipart/form-data` for avatar upload).
+2. Add `GET /api/v1/events/<id>/export-attendees/` — streams a CSV response. Permission: `IsManager | IsAdmin`.
+3. Add Razorpay webhook endpoint: `POST /api/v1/webhooks/razorpay/`.
+
+**Frontend Steps:**
+1. Install: `npm install react-hot-toast`
+2. Create Profile page with avatar upload.
+3. Add "Export CSV" download button on Manager Dashboard.
+4. Implement global Axios error interceptor → show toast on 4xx/5xx.
+5. Create `pages/NotFoundPage.jsx` (404) and add React Error Boundary.
+6. Final UI polish pass: check responsive design, hover effects, loading skeletons on all pages.
+
+#### 🛑 Phase 7 Gate — Stop and Self-Review
+
+- [ ] Can I update my profile photo and see it reflected?
+- [ ] Does "Export CSV" download a valid CSV file?
+- [ ] Does a 500 error show a user-friendly toast, not a blank screen?
+- [ ] Does the 404 page render for invalid routes?
+- [ ] Is the UI responsive on mobile (Chrome DevTools device mode)?
+- [ ] Have I committed: `"Phase 7: Polish + Profiles + CSV + Error Handling"`?
+- **Am I happy with Phase 7? If yes → proceed. If no → fix it now.**
+
+---
+
+## Pass 7 — Verification Checklist (End-to-End)
+
+> [!WARNING]
+> Run this **full end-to-end verification** only after ALL phases are complete. This validates the system as a whole.
+
+### 7.1 Backend API Verification
+
+| # | Test | Command / Method | Expected |
+|:--|:-----|:-----------------|:---------|
+| 1 | Django starts | `python manage.py runserver` | No errors |
+| 2 | Migrations clean | `python manage.py makemigrations --check` | "No changes detected" |
+| 3 | All unit tests pass | `python manage.py test` | 0 failures |
+| 4 | Health endpoint | `GET /api/v1/health/` | `200 {"status": "ok"}` |
+| 5 | Unauthenticated access blocked | `GET /api/v1/events/` (no cookie) | `401 Unauthorized` |
+| 6 | CORS preflight works | `OPTIONS /api/v1/events/` from `:5173` | `200` with correct headers |
+| 7 | Login sets HttpOnly cookie | `POST /api/v1/auth/login/` | `Set-Cookie` in response headers |
+| 8 | Token refresh works | `POST /api/v1/auth/token/refresh/` | New cookies set |
+| 9 | Role permissions enforced | Manager creates event → 201. Attendee creates event → 403 | Correct codes |
+| 10 | Razorpay order creation | `POST /api/v1/registrations/create-order/` | Returns `order_id` |
+| 11 | Payment verification | `POST /api/v1/registrations/verify-payment/` | Returns `201` + Registration created |
+| 12 | QR code generated | Check Registration model instance | `qr_code` field has image |
+| 13 | Celery task triggered | Check Celery worker logs after registration | Task received + email sent |
+| 14 | CSV export | `GET /api/v1/events/1/export-attendees/` | Downloads `.csv` file |
+| 15 | Analytics aggregation | `GET /api/v1/analytics/dashboard/` | Returns JSON with charts data |
+
+### 7.2 Frontend Verification
+
+| # | Test | Method | Expected |
+|:--|:-----|:-------|:---------|
+| 1 | React starts | `npm run dev` | No errors, page loads |
+| 2 | Login flow | Submit login form | Redirects to home, user name visible |
+| 3 | Google OAuth | Click "Sign in with Google" | OAuth flow completes, user logged in |
+| 4 | Event browsing | Navigate to `/events` | List of published events renders |
+| 5 | Event detail | Click an event card | Detail page with registration button |
+| 6 | Razorpay payment | Click Register on paid event | Widget opens, payment completes |
+| 7 | QR ticket display | Navigate to "My Tickets" | QR code image visible |
+| 8 | Protected routes | Unauthenticated → `/dashboard` | Redirected to login |
+| 9 | Role guard | Attendee → `/dashboard` | Redirected (not a manager) |
+| 10 | Dashboard charts | Manager → `/dashboard` | All charts render with data |
+| 11 | Feedback submission | Past event → "Leave Feedback" | Star rating + text saved |
+| 12 | Profile update | Upload avatar, change name | Changes reflected |
+| 13 | Responsive design | Chrome DevTools → Mobile | Layout adapts correctly |
+| 14 | Error handling | Trigger 500 from API | Toast message shown, no crash |
+| 15 | 404 page | Navigate to `/nonexistent` | Custom 404 page renders |
+
+### 7.3 Infrastructure Verification
+
+| # | Test | Expected |
+|:--|:-----|:---------|
+| 1 | Redis running | `redis-cli ping` → `PONG` |
+| 2 | Celery Worker running | `celery -A config worker -l info` → "ready" |
+| 3 | Celery Beat running | `celery -A config beat -l info` → "beat: Starting..." |
+| 4 | Email delivery | Registration → email arrives with `.ics` + QR |
+| 5 | 24h reminder | Event tomorrow + scheduled task → reminder email sent |
+
+---
+
+## Pass 8 — Documentation Update
+
+After all phases are complete and verified, update the following documentation:
+
+### 8.1 `README.md` (Root)
+
+```markdown
+# Event Management System
+
+## Architecture
+- **Backend**: Django 4.x + Django REST Framework (Port 8000)
+- **Frontend**: React 18 + Vite (Port 5173)
+- **Task Queue**: Celery + Redis
+- **Database**: SQLite3 (dev) / PostgreSQL (prod)
+
+## Features
+[Checklist from Pass 1.2]
+
+## Setup
+### Backend
+1. cd backend && python -m venv venv && venv\Scripts\activate
+2. pip install -r requirements.txt
+3. cp .env.example .env  # Fill in secrets
+4. python manage.py migrate
+5. python manage.py createsuperuser
+6. python manage.py runserver
+
+### Frontend
+1. cd frontend && npm install
+2. cp .env.example .env
+3. npm run dev
+
+### Background Services
+1. Start Redis
+2. celery -A config worker -l info
+3. celery -A config beat -l info
+
+## API Documentation
+- Browsable API: http://localhost:8000/api/v1/
+- Admin Panel: http://localhost:8000/admin/
+
+## Environment Variables
+[Table of all .env variables with descriptions]
+```
+
+### 8.2 `API.md` (Backend)
+
+Document every API endpoint:
+```
+POST   /api/v1/auth/register/
+POST   /api/v1/auth/login/
+POST   /api/v1/auth/logout/
+POST   /api/v1/auth/token/refresh/
+GET    /api/v1/events/
+POST   /api/v1/events/
+GET    /api/v1/events/:id/
+...
+```
+
+### 8.3 `.env.example` files
+
+Create `.env.example` in both `backend/` and `frontend/` with placeholder values (no secrets):
+```
+# backend/.env.example
+SECRET_KEY=your-secret-key-here
+RAZORPAY_KEY_ID=rzp_test_xxxxx
+RAZORPAY_KEY_SECRET=your-razorpay-secret
+REDIS_URL=redis://localhost:6379/0
+EMAIL_HOST_USER=your-email@gmail.com
+EMAIL_HOST_PASSWORD=your-app-password
+FRONTEND_URL=http://localhost:5173
+```
+
+---
+
+## Summary: Phase-by-Phase Build Order
+
+| Phase | What You Build | Key Technologies | Est. Time |
+|:------|:---------------|:-----------------|:----------|
+| **1** | Scaffolding, Models, CORS | Django, DRF, Vite, Axios | 3-4 hrs |
+| **2** | JWT Auth, RBAC, OAuth | SimpleJWT, HttpOnly Cookies, Allauth | 5-6 hrs |
+| **3** | Event CRUD, Razorpay, QR Tickets | Razorpay SDK, `qrcode`, Service Layer | 6-8 hrs |
+| **4** | Celery, Async Emails, `.ics` | Celery, Redis, `icalendar` | 4-5 hrs |
+| **5** | Analytics Dashboard, Charts | DRF Aggregation, React Google Charts | 4-5 hrs |
+| **6** | CRON Reminders, Feedback | Celery Beat, Star Ratings | 3-4 hrs |
+| **7** | Profiles, CSV, Error Handling, Polish | File uploads, Toast, Responsive UI | 4-5 hrs |
+| **8** | Documentation | README, API docs, `.env.example` | 2 hrs |
+| **Total** | | | **~31-39 hrs** |
+
+> [!CAUTION]
+> **The Phase Gates are non-negotiable.** Stop at every 🛑. Ask yourself honestly: "Am I happy with what I built?" A skipped gate in Phase 2 will haunt you in Phase 5. Fix it now or pay triple later.
