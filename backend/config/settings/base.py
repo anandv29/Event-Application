@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'apps.users',
     'apps.events',
     'apps.registrations',
+    'apps.analytics',
     
     # Background Tasks
     'django_celery_beat',
